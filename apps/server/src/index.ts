@@ -1,4 +1,4 @@
-import { Server } from "colyseus";
+import { Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { ROOM_NAME } from "@pet-park/shared";
 import { ParkRoom } from "./rooms/ParkRoom";

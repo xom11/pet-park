@@ -6,20 +6,27 @@ import {
   useKeyboardControls,
 } from "@react-three/drei";
 import * as THREE from "three";
-import type { AnimationState } from "@pet-park/shared";
+import {
+  INPUT_MESSAGE,
+  PHYSICS,
+  TICK_INTERVAL_MS,
+  type AnimationState,
+} from "@pet-park/shared";
 import type { ControlName } from "../controls/keymap";
 import { usePlayerStore } from "../state/playerStore";
+import {
+  getSnapshot,
+  useNetworkStore,
+} from "../state/networkStore";
+import { getRoom } from "../network/Connection";
 
-const WALK_SPEED = 4;
 const TURN_RATE = 10;
-const JUMP_VELOCITY = 6;
-const GRAVITY = -18;
 const MODEL_URL = "/models/fox.glb";
 const MODEL_SCALE = 0.025;
+const TICK_INTERVAL_S = TICK_INTERVAL_MS / 1000;
 
-// Fox.glb only ships with Survey / Walk / Run animations. This mapping is a
-// placeholder — real Codex Pet models are expected to expose Idle/Walk/Jump
-// directly, at which point this can become an identity map.
+// Fox.glb ships with Survey / Walk / Run only. Map placeholder until Codex Pet
+// models replace it.
 const ANIM_MAP: Record<AnimationState, string> = {
   idle: "Survey",
   walk: "Walk",
@@ -31,6 +38,9 @@ export function LocalPlayer() {
   const velocity = useRef(new THREE.Vector3());
   const grounded = useRef(true);
   const currentAnim = useRef<AnimationState>("idle");
+  const inputAcc = useRef(0);
+  const lastSentInput = useRef({ moveX: 0, moveZ: 0, jump: false });
+  const initialized = useRef(false);
 
   const { scene, animations } = useGLTF(MODEL_URL);
   const { actions } = useAnimations(animations, groupRef);
@@ -38,9 +48,7 @@ export function LocalPlayer() {
 
   useEffect(() => {
     scene.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        obj.castShadow = true;
-      }
+      if ((obj as THREE.Mesh).isMesh) obj.castShadow = true;
     });
   }, [scene]);
 
@@ -51,31 +59,45 @@ export function LocalPlayer() {
     };
   }, [actions]);
 
+  // Snap to server-assigned spawn the first time our snapshot appears.
+  useEffect(() => {
+    const unsub = useNetworkStore.subscribe((s) => {
+      if (initialized.current) return;
+      const sid = s.sessionId;
+      if (!sid || !s.playerIds.includes(sid)) return;
+      const snap = getSnapshot(sid);
+      const g = groupRef.current;
+      if (!snap || !g) return;
+      g.position.set(snap.x, snap.y, snap.z);
+      g.rotation.y = snap.rotY;
+      initialized.current = true;
+    });
+    return unsub;
+  }, []);
+
   useFrame((_, delta) => {
     const g = groupRef.current;
     const { forward, backward, left, right, jump } = getKeys();
 
-    const dir = new THREE.Vector3(
-      Number(right) - Number(left),
-      0,
-      Number(backward) - Number(forward),
-    );
+    const rawX = Number(right) - Number(left);
+    const rawZ = Number(backward) - Number(forward);
+    const dir = new THREE.Vector3(rawX, 0, rawZ);
     const isMoving = dir.lengthSq() > 0;
     if (isMoving) dir.normalize();
 
-    velocity.current.x = dir.x * WALK_SPEED;
-    velocity.current.z = dir.z * WALK_SPEED;
+    velocity.current.x = dir.x * PHYSICS.walkSpeed;
+    velocity.current.z = dir.z * PHYSICS.walkSpeed;
 
     if (jump && grounded.current) {
-      velocity.current.y = JUMP_VELOCITY;
+      velocity.current.y = PHYSICS.jumpVelocity;
       grounded.current = false;
     }
-    velocity.current.y += GRAVITY * delta;
+    velocity.current.y += PHYSICS.gravity * delta;
 
     g.position.addScaledVector(velocity.current, delta);
 
-    if (g.position.y <= 0) {
-      g.position.y = 0;
+    if (g.position.y <= PHYSICS.groundY) {
+      g.position.y = PHYSICS.groundY;
       velocity.current.y = 0;
       grounded.current = true;
     }
@@ -110,6 +132,25 @@ export function LocalPlayer() {
       z: g.position.z,
       rotY: g.rotation.y,
     });
+
+    // Send input to server at server tick rate. We coalesce jump as a sticky
+    // edge: if jump was pressed since last send, mark it true on the outgoing
+    // packet so a fast tap is never lost between ticks.
+    if (jump) lastSentInput.current.jump = true;
+    inputAcc.current += delta;
+    if (inputAcc.current >= TICK_INTERVAL_S) {
+      inputAcc.current = 0;
+      const room = getRoom();
+      if (room) {
+        const out = {
+          moveX: rawX,
+          moveZ: rawZ,
+          jump: lastSentInput.current.jump,
+        };
+        room.send(INPUT_MESSAGE, out);
+      }
+      lastSentInput.current.jump = false;
+    }
   });
 
   return (

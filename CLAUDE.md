@@ -63,6 +63,13 @@ Each step should ship as a small PR with a working demo.
 - Server tick rate: 20Hz unless profiling says otherwise
 - Player input is sent as discrete commands (e.g. `{ moveX, moveZ, jump }`), not absolute positions
 
+## Known constraints
+
+- **Colyseus pinned to 0.15.x.** The 0.17 server changes the matchmaking seat-reservation response shape (flat instead of nested under `room`), which breaks colyseus.js 0.16.x clients (no 0.17 client released as of scaffolding). Do not bump the server without bumping the client to a compatible version, and verify both end-to-end before merging.
+- **Server imports `@colyseus/core` directly, not `colyseus`.** The `colyseus` package at 0.15.x lacks an `exports` field, so Node ESM cannot named-import `Room`/`Server` from it. `@colyseus/core` exposes proper ESM. We pass `WebSocketTransport` explicitly so we don't lose the `getDefaultTransport` side-effect that the wrapper package would normally install.
+- **Fox.glb is a placeholder.** Animation states `idle`/`walk`/`jump` are mapped to Fox's `Survey`/`Walk`/`Run` clips (see `ANIM_MAP` in `LocalPlayer.tsx` and `RemotePlayer.tsx`). When real Codex Pet models with `Idle`/`Walk`/`Jump` clips arrive, the map can become an identity.
+- **Local player uses client prediction without reconciliation.** The local fox runs the same physics constants as the server and never overrides itself from server state (other than the initial spawn). This is fine while there is no combat or scoring; revisit when those land.
+
 ## User context
 
 - Owner is new to web game development (background in web design).
