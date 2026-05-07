@@ -1,0 +1,12 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Colyseus pulls @colyseus/uwebsockets-transport which fetches uWebSockets.js
+# directly from a git repo. We use @colyseus/ws-transport instead, but the
+# transitive resolution still has to succeed.
+blockExoticSubdeps: false
+
+allowBuilds:
+  esbuild: true
+  msgpackr-extract: true

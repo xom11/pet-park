@@ -1,0 +1,19 @@
+{
+  "name": "pet-park",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.0.8",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter \"@pet-park/web\" --filter \"@pet-park/server\" dev",
+    "dev:web": "pnpm --filter @pet-park/web dev",
+    "dev:server": "pnpm --filter @pet-park/server dev",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm --filter @pet-park/web build"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}
